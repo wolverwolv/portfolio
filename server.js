@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import { MongoClient, ObjectId } from 'mongodb';
+import { MongoClient, ObjectId, GridFSBucket } from 'mongodb';
 import cors from 'cors';
 import path from 'path';
 
@@ -15,13 +15,52 @@ app.use(express.json());
 const mongoUri = process.env.MONGODB_URI || "mongodb+srv://Wolverwolv:wolv71950f@minehavenutility.ldyo9.mongodb.net/?appName=MinehavenUtility";
 const mongoClient = new MongoClient(mongoUri);
 let db;
+let gridFSBucket;
 
 mongoClient.connect()
   .then(() => {
     console.log('API Server connected to MongoDB');
     db = mongoClient.db();
+    gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
   })
   .catch(err => console.error('MongoDB connection error:', err));
+
+// --- Image Serving Endpoint (GridFS) ---
+app.get('/api/images/:id', async (req, res) => {
+  try {
+    if (!db || !gridFSBucket) return res.status(503).json({ error: 'DB connecting...' });
+
+    let fileId;
+    try {
+      fileId = new ObjectId(req.params.id);
+    } catch {
+      return res.status(400).json({ error: 'Invalid image ID' });
+    }
+
+    // Find the file metadata to get content type
+    const files = await db.collection('images.files').find({ _id: fileId }).toArray();
+    if (files.length === 0) {
+      return res.status(404).json({ error: 'Image not found' });
+    }
+
+    const file = files[0];
+    const contentType = file.metadata?.contentType || 'image/png';
+
+    // Set headers for caching and content type
+    res.set('Content-Type', contentType);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable'); // Cache for 1 year
+    res.set('Content-Length', file.length);
+
+    // Stream the image from GridFS
+    const downloadStream = gridFSBucket.openDownloadStream(fileId);
+    downloadStream.on('error', () => {
+      res.status(404).json({ error: 'Image not found' });
+    });
+    downloadStream.pipe(res);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // API Routes with Pagination and Lightweight Projection
 app.get('/api/projects', async (req, res) => {

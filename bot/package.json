@@ -1,0 +1,20 @@
+{
+  "name": "portfolio-discord-bot",
+  "version": "1.0.0",
+  "description": "Discord bot for managing portfolio projects and reviews.",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "keywords": [],
+  "author": "Wolverwolv",
+  "license": "ISC",
+  "dependencies": {
+    "discord.js": "^14.15.3",
+    "dotenv": "^16.4.5",
+    "mongodb": "^6.7.0",
+    "node-fetch": "^3.3.2"
+  }
+}
