@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { triggerVinylScratch, unlockVinylAudio } from "@/lib/vinylScratch";
 
 interface MinecraftDisc3DProps {
   className?: string;
@@ -119,19 +118,10 @@ const MinecraftDisc3D = ({ className = "", loading = false, progress = 1 }: Mine
     let last = performance.now();
     let raf = 0;
 
-    const isDiscInView = () => {
-      const rect = rootRef.current?.getBoundingClientRect();
-      return rect ? rect.bottom > 0 && rect.top < window.innerHeight : false;
-    };
-
     const addScrollImpulse = (delta: number) => {
       if (reduce || stateRef.current.loading) return;
       const clamped = Math.max(-140, Math.min(140, delta));
       boostRef.current = Math.max(-420, Math.min(540, boostRef.current + clamped * 2.4));
-      // Trigger "zk-zk" vinyl scratch when needle is down & disc is visible
-      if (stateRef.current.playing && isDiscInView()) {
-        triggerVinylScratch(clamped);
-      }
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -145,12 +135,8 @@ const MinecraftDisc3D = ({ className = "", loading = false, progress = 1 }: Mine
       if (dy !== 0) addScrollImpulse(dy * 1.4);
     };
 
-    const onUnlock = () => unlockVinylAudio();
-
     window.addEventListener("wheel", onWheel, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("pointerdown", onUnlock, { passive: true });
-    window.addEventListener("keydown", onUnlock, { passive: true });
 
     const tick = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.05);
@@ -196,8 +182,6 @@ const MinecraftDisc3D = ({ className = "", loading = false, progress = 1 }: Mine
       cancelAnimationFrame(raf);
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("pointerdown", onUnlock);
-      window.removeEventListener("keydown", onUnlock);
     };
   }, []);
 
@@ -213,7 +197,6 @@ const MinecraftDisc3D = ({ className = "", loading = false, progress = 1 }: Mine
       className={`relative select-none ${className}`}
       onPointerDown={(e) => {
         if (loading) return;
-        unlockVinylAudio();
         rubRef.current = { active: true, lastY: e.clientY, moved: false };
       }}
       onPointerMove={(e) => {
@@ -221,7 +204,7 @@ const MinecraftDisc3D = ({ className = "", loading = false, progress = 1 }: Mine
         pointer.current.tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
         pointer.current.ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
 
-        // Direct DJ plate rub when holding & dragging on the disc
+        // Direct platter spin rub when holding & dragging on the disc
         if (rubRef.current.active && !loading) {
           const dy = e.clientY - rubRef.current.lastY;
           if (Math.abs(dy) >= 4) {
@@ -229,9 +212,6 @@ const MinecraftDisc3D = ({ className = "", loading = false, progress = 1 }: Mine
             rubRef.current.lastY = e.clientY;
             const scaled = Math.max(-130, Math.min(130, dy * 3.2));
             boostRef.current = Math.max(-420, Math.min(540, boostRef.current + scaled * 2.6));
-            if (stateRef.current.playing) {
-              triggerVinylScratch(scaled);
-            }
           }
         }
       }}
