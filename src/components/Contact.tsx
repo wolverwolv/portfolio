@@ -15,7 +15,7 @@ const Contact = () => {
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
         >
-          <h2 className="text-6xl md:text-8xl font-bold mb-8">
+          <h2 className="font-display font-normal uppercase tracking-[-0.01em] text-6xl md:text-8xl mb-8 text-[#6E5D87]">
           Let's Build<br />Your Server
           </h2>
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto mb-12">
@@ -24,7 +24,7 @@ const Contact = () => {
             href="https://discord.com/channels/915849624718299166/991478519337066556/1426817639350665309"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-accent hover:underline cursor-target"
+            className="text-[#A595BF] hover:underline cursor-target"
           >
             Order through Arcane Studios
           </a>
@@ -32,7 +32,7 @@ const Contact = () => {
 
           <Button
           size="lg"
-          className="bg-accent text-accent-foreground hover:bg-accent/90 text-lg px-12 py-6 h-auto cursor-target"
+          className="bg-[#A595BF] text-[#26232C] hover:bg-[#B3A4CB] font-semibold rounded-full text-base uppercase tracking-[0.12em] px-10 py-6 h-auto cursor-target"
           onClick={() => setIsOpen(true)}
           >
           Get In Touch

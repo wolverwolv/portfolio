@@ -22,14 +22,42 @@ const App = () => {
   // Pass !isLoading to useLocoScroll so it only initializes when loading is complete
   const scrollRef = useLocoScroll(!isLoading);
 
+  // Hard scroll lock while the intro loads (wheel, touch, keyboard, and native overflow)
   useEffect(() => {
-    if (isLoading) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      // When loading is complete, unset overflow. Locomotive Scroll will then take over.
-      document.body.style.overflow = 'unset';
-      // No need to manually call update here, as it's handled by useLocoScroll's initialization
-    }
+    if (!isLoading) return;
+
+    const html = document.documentElement;
+    const body = document.body;
+    const prev = {
+      html: html.style.overflow,
+      body: body.style.overflow,
+      touch: body.style.touchAction,
+    };
+
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    window.scrollTo(0, 0);
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    body.style.touchAction = "none";
+
+    const block = (e: Event) => e.preventDefault();
+    const scrollKeys = new Set([" ", "Spacebar", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
+    const onKey = (e: KeyboardEvent) => {
+      if (scrollKeys.has(e.key)) e.preventDefault();
+    };
+
+    window.addEventListener("wheel", block, { passive: false });
+    window.addEventListener("touchmove", block, { passive: false });
+    window.addEventListener("keydown", onKey);
+
+    return () => {
+      window.removeEventListener("wheel", block);
+      window.removeEventListener("touchmove", block);
+      window.removeEventListener("keydown", onKey);
+      html.style.overflow = prev.html;
+      body.style.overflow = prev.body;
+      body.style.touchAction = prev.touch;
+    };
   }, [isLoading]);
 
   return (

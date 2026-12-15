@@ -41,6 +41,7 @@ interface CardSwapProps {
   onCardClick?: (index: number) => void;
   skewAmount?: number;
   easing?: string;
+  swapOnMount?: boolean;
   children?: React.ReactNode;
 }
 
@@ -54,6 +55,7 @@ const CardSwap = ({
   onCardClick,
   skewAmount = 6,
   easing = 'elastic',
+  swapOnMount = false,
   children
 }: CardSwapProps) => {
   const config =
@@ -155,7 +157,9 @@ const CardSwap = ({
       });
     };
 
-    swap();
+    if (swapOnMount) {
+      swap();
+    }
     intervalRef.current = window.setInterval(swap, delay);
 
     if (pauseOnHover) {
@@ -179,7 +183,7 @@ const CardSwap = ({
       }
     }
     return () => clearInterval(intervalRef.current);
-  }, [cardDistance, verticalDistance, delay, pauseOnHover, skewAmount, easing, refs, config]);
+  }, [cardDistance, verticalDistance, delay, pauseOnHover, skewAmount, easing, swapOnMount, refs, config]);
 
   return (
     <div ref={container} className="card-swap-container" style={{ width, height }}>

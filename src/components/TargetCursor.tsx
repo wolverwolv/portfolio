@@ -1,23 +1,25 @@
-import { useEffect, useRef, useCallback, useMemo } from 'react';
+import { useEffect, useRef, useMemo } from 'react';
 import { gsap } from 'gsap';
 import './TargetCursor.css';
+
+interface TargetCursorProps {
+  targetSelector?: string;
+  spinDuration?: number;
+  hideDefaultCursor?: boolean;
+  hoverDuration?: number;
+  parallaxOn?: boolean;
+}
 
 const TargetCursor = ({
   targetSelector = '.cursor-target',
   spinDuration = 2,
   hideDefaultCursor = true,
   hoverDuration = 0.2,
-  parallaxOn = true
-}) => {
+  parallaxOn = true,
+}: TargetCursorProps) => {
   const cursorRef = useRef<HTMLDivElement>(null);
-  const cornersRef = useRef<NodeListOf<Element> | null>(null);
-  const spinTl = useRef<gsap.core.Timeline | null>(null);
+  const cornersRef = useRef<NodeListOf<HTMLElement> | null>(null);
   const dotRef = useRef<HTMLDivElement>(null);
-
-  const isActiveRef = useRef(false);
-  const targetCornerPositionsRef = useRef<any>(null);
-  const tickerFnRef = useRef<any>(null);
-  const activeStrengthRef = useRef({ current: 0 });
 
   const isMobile = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -25,26 +27,7 @@ const TargetCursor = ({
     const isSmallScreen = window.innerWidth <= 768;
     const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera;
     const mobileRegex = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i;
-    const isMobileUserAgent = mobileRegex.test(userAgent.toLowerCase());
-    return (hasTouchScreen && isSmallScreen) || isMobileUserAgent;
-  }, []);
-
-  const constants = useMemo(
-    () => ({
-      borderWidth: 3,
-      cornerSize: 12
-    }),
-    []
-  );
-
-  const moveCursor = useCallback((x: number, y: number) => {
-    if (!cursorRef.current) return;
-    gsap.to(cursorRef.current, {
-      x,
-      y,
-      duration: 0.1,
-      ease: 'power3.out'
-    });
+    return (hasTouchScreen && isSmallScreen) || mobileRegex.test(userAgent.toLowerCase());
   }, []);
 
   useEffect(() => {
@@ -56,265 +39,166 @@ const TargetCursor = ({
     }
 
     const cursor = cursorRef.current;
-    cornersRef.current = cursor.querySelectorAll('.target-cursor-corner');
+    const corners = Array.from(cursor.querySelectorAll<HTMLElement>('.target-cursor-corner'));
+    cornersRef.current = cursor.querySelectorAll<HTMLElement>('.target-cursor-corner');
 
-    let activeTarget: any = null;
-    let currentLeaveHandler: any = null;
-    let resumeTimeout: any = null;
+    const cornerSize = 8;
+    const restGap = 11;
+    const snapPad = 4;
 
-    const cleanupTarget = (target: any) => {
-      if (currentLeaveHandler) {
-        target.removeEventListener('mouseleave', currentLeaveHandler);
-      }
-      currentLeaveHandler = null;
-    };
+    const restPositions = [
+      { x: -restGap, y: -restGap },
+      { x: restGap - cornerSize, y: -restGap },
+      { x: restGap - cornerSize, y: restGap - cornerSize },
+      { x: -restGap, y: restGap - cornerSize },
+    ];
 
-    gsap.set(cursor, {
-      xPercent: -50,
-      yPercent: -50,
-      x: window.innerWidth / 2,
-      y: window.innerHeight / 2
+    // Live cursor & corner state (in viewport coordinates)
+    const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const cursorPos = { x: mouse.x, y: mouse.y };
+    const cornerPos = restPositions.map((p) => ({ x: p.x, y: p.y }));
+
+    let activeTarget: HTMLElement | null = null;
+    let snapBlend = 0; // 0 = idle resting crosshair, 1 = locked onto target corners
+    let spinAngle = 0;
+    let isPressed = false;
+
+    // Clear any residual CSS transforms and let GSAP drive exact pixel offsets
+    gsap.set(cursor, { x: cursorPos.x, y: cursorPos.y, rotation: 0 });
+    corners.forEach((corner, i) => {
+      gsap.set(corner, { xPercent: 0, yPercent: 0, x: restPositions[i].x, y: restPositions[i].y });
     });
 
-    const createSpinTimeline = () => {
-      if (spinTl.current) {
-        spinTl.current.kill();
-      }
-      spinTl.current = gsap
-        .timeline({ repeat: -1 })
-        .to(cursor, { rotation: '+=360', duration: spinDuration, ease: 'none' });
+    const findTarget = (el: EventTarget | null): HTMLElement | null => {
+      if (!(el instanceof Element)) return null;
+      return el.closest<HTMLElement>(targetSelector);
     };
 
-    createSpinTimeline();
+    const tick = (_time: number, deltaMs: number) => {
+      const dt = Math.min(deltaMs / 1000, 0.05);
 
-    const tickerFn = () => {
-      if (!targetCornerPositionsRef.current || !cursorRef.current || !cornersRef.current) {
-        return;
-      }
+      // Smoothly follow real pointer
+      const followAlpha = 1 - Math.exp(-38 * dt);
+      cursorPos.x += (mouse.x - cursorPos.x) * followAlpha;
+      cursorPos.y += (mouse.y - cursorPos.y) * followAlpha;
 
-      const strength = activeStrengthRef.current.current;
-      if (strength === 0) return;
-
-      const cursorX = gsap.getProperty(cursorRef.current, 'x') as number;
-      const cursorY = gsap.getProperty(cursorRef.current, 'y') as number;
-
-      const corners = Array.from(cornersRef.current);
-      corners.forEach((corner, i) => {
-        const currentX = gsap.getProperty(corner, 'x') as number;
-        const currentY = gsap.getProperty(corner, 'y') as number;
-
-        const targetX = targetCornerPositionsRef.current[i].x - cursorX;
-        const targetY = targetCornerPositionsRef.current[i].y - cursorY;
-
-        const finalX = currentX + (targetX - currentX) * strength;
-        const finalY = currentY + (targetY - currentY) * strength;
-
-        const duration = strength >= 0.99 ? (parallaxOn ? 0.2 : 0) : 0.05;
-
-        gsap.to(corner, {
-          x: finalX,
-          y: finalY,
-          duration: duration,
-          ease: duration === 0 ? 'none' : 'power1.out',
-          overwrite: 'auto'
-        });
-      });
-    };
-
-    tickerFnRef.current = tickerFn;
-
-    const moveHandler = (e: any) => moveCursor(e.clientX, e.clientY);
-    window.addEventListener('mousemove', moveHandler);
-
-    const scrollHandler = () => {
-      if (!activeTarget || !cursorRef.current) return;
-      const mouseX = gsap.getProperty(cursorRef.current, 'x') as number;
-      const mouseY = gsap.getProperty(cursorRef.current, 'y') as number;
-      const elementUnderMouse = document.elementFromPoint(mouseX, mouseY);
-      const isStillOverTarget =
-        elementUnderMouse &&
-        (elementUnderMouse === activeTarget || elementUnderMouse.closest(targetSelector) === activeTarget);
-      if (!isStillOverTarget) {
-        if (currentLeaveHandler) {
-          currentLeaveHandler();
-        }
-      }
-    };
-    window.addEventListener('scroll', scrollHandler, { passive: true });
-
-    const mouseDownHandler = () => {
-      if (!dotRef.current) return;
-      gsap.to(dotRef.current, { scale: 0.7, duration: 0.3 });
-      gsap.to(cursorRef.current, { scale: 0.9, duration: 0.2 });
-    };
-
-    const mouseUpHandler = () => {
-      if (!dotRef.current) return;
-      gsap.to(dotRef.current, { scale: 1, duration: 0.3 });
-      gsap.to(cursorRef.current, { scale: 1, duration: 0.2 });
-    };
-
-    window.addEventListener('mousedown', mouseDownHandler);
-    window.addEventListener('mouseup', mouseUpHandler);
-
-    const enterHandler = (e: any) => {
-      const directTarget = e.target;
-      const allTargets = [];
-      let current = directTarget;
-      while (current && current !== document.body) {
-        if (current.matches(targetSelector)) {
-          allTargets.push(current);
-        }
-        current = current.parentElement;
-      }
-      const target = allTargets[0] || null;
-      if (!target || !cursorRef.current || !cornersRef.current) return;
-      if (activeTarget === target) return;
+      // Verify target is still mounted and under/near pointer (handles scroll & moving marquees/orbits)
       if (activeTarget) {
-        cleanupTarget(activeTarget);
-      }
-      if (resumeTimeout) {
-        clearTimeout(resumeTimeout);
-        resumeTimeout = null;
-      }
-
-      activeTarget = target;
-      const corners = Array.from(cornersRef.current);
-      corners.forEach(corner => gsap.killTweensOf(corner));
-
-      gsap.killTweensOf(cursorRef.current, 'rotation');
-      spinTl.current?.pause();
-      gsap.set(cursorRef.current, { rotation: 0 });
-
-      const rect = target.getBoundingClientRect();
-      const { borderWidth, cornerSize } = constants;
-      const cursorX = gsap.getProperty(cursorRef.current, 'x') as number;
-      const cursorY = gsap.getProperty(cursorRef.current, 'y') as number;
-
-      targetCornerPositionsRef.current = [
-        { x: rect.left - borderWidth, y: rect.top - borderWidth },
-        { x: rect.right + borderWidth - cornerSize, y: rect.top - borderWidth },
-        { x: rect.right + borderWidth - cornerSize, y: rect.bottom + borderWidth - cornerSize },
-        { x: rect.left - borderWidth, y: rect.bottom + borderWidth - cornerSize }
-      ];
-
-      isActiveRef.current = true;
-      gsap.ticker.add(tickerFnRef.current);
-
-      gsap.to(activeStrengthRef.current, {
-        current: 1,
-        duration: hoverDuration,
-        ease: 'power2.out'
-      });
-
-      corners.forEach((corner, i) => {
-        gsap.to(corner, {
-          x: targetCornerPositionsRef.current[i].x - cursorX,
-          y: targetCornerPositionsRef.current[i].y - cursorY,
-          duration: 0.2,
-          ease: 'power2.out'
-        });
-      });
-
-      const leaveHandler = () => {
-        gsap.ticker.remove(tickerFnRef.current);
-
-        isActiveRef.current = false;
-        targetCornerPositionsRef.current = null;
-        gsap.set(activeStrengthRef.current, { current: 0, overwrite: true });
-        activeTarget = null;
-
-        if (cornersRef.current) {
-          const corners = Array.from(cornersRef.current);
-          gsap.killTweensOf(corners);
-          const { cornerSize } = constants;
-          const positions = [
-            { x: -cornerSize * 1.5, y: -cornerSize * 1.5 },
-            { x: cornerSize * 0.5, y: -cornerSize * 1.5 },
-            { x: cornerSize * 0.5, y: cornerSize * 0.5 },
-            { x: -cornerSize * 1.5, y: cornerSize * 0.5 }
-          ];
-          const tl = gsap.timeline();
-          corners.forEach((corner, index) => {
-            tl.to(
-              corner,
-              {
-                x: positions[index].x,
-                y: positions[index].y,
-                duration: 0.3,
-                ease: 'power3.out'
-              },
-              0
-            );
-          });
-        }
-
-        resumeTimeout = setTimeout(() => {
-          if (!activeTarget && cursorRef.current && spinTl.current) {
-            const currentRotation = gsap.getProperty(cursorRef.current, 'rotation') as number;
-            const normalizedRotation = currentRotation % 360;
-            spinTl.current.kill();
-            spinTl.current = gsap
-              .timeline({ repeat: -1 })
-              .to(cursorRef.current, { rotation: '+=360', duration: spinDuration, ease: 'none' });
-            gsap.to(cursorRef.current, {
-              rotation: normalizedRotation + 360,
-              duration: spinDuration * (1 - normalizedRotation / 360),
-              ease: 'none',
-              onComplete: () => {
-                spinTl.current?.restart();
-              }
-            });
+        if (!activeTarget.isConnected) {
+          activeTarget = null;
+        } else {
+          const under = document.elementFromPoint(mouse.x, mouse.y);
+          const underTarget = findTarget(under);
+          if (underTarget && underTarget !== activeTarget) {
+            activeTarget = underTarget;
+          } else if (!underTarget) {
+            const rect = activeTarget.getBoundingClientRect();
+            const margin = 10;
+            const inside =
+              mouse.x >= rect.left - margin &&
+              mouse.x <= rect.right + margin &&
+              mouse.y >= rect.top - margin &&
+              mouse.y <= rect.bottom + margin;
+            if (!inside) {
+              activeTarget = null;
+            }
           }
-          resumeTimeout = null;
-        }, 50);
+        }
+      }
 
-        cleanupTarget(target);
-      };
+      // Smoothly blend between spinning crosshair and snapped state
+      const blendSpeed = 1 / Math.max(0.06, hoverDuration * 0.55);
+      if (activeTarget) {
+        snapBlend = Math.min(1, snapBlend + dt * blendSpeed);
+        // Smoothly unwind spin angle toward nearest 0 mod 360 so corners align cleanly with edges
+        const mod = ((spinAngle % 360) + 360) % 360;
+        const targetSpin = mod > 180 ? spinAngle + (360 - mod) : spinAngle - mod;
+        spinAngle += (targetSpin - spinAngle) * (1 - Math.exp(-22 * dt));
+      } else {
+        snapBlend = Math.max(0, snapBlend - dt * blendSpeed);
+        spinAngle = (spinAngle + (360 / Math.max(0.4, spinDuration)) * dt) % 360;
+      }
 
-      currentLeaveHandler = leaveHandler;
-      target.addEventListener('mouseleave', leaveHandler);
+      gsap.set(cursor, {
+        x: cursorPos.x,
+        y: cursorPos.y,
+        rotation: spinAngle,
+        scale: isPressed ? 0.9 : 1,
+      });
+
+      // Compute exact target corners every frame so scrolling, marquee, and 3D tilt stay locked
+      let goalOffsets = restPositions;
+      if (activeTarget) {
+        const rect = activeTarget.getBoundingClientRect();
+        // Subtle parallax shift away from cursor inside target if enabled
+        const px = parallaxOn ? ((mouse.x - (rect.left + rect.width / 2)) / Math.max(1, rect.width)) * 4 : 0;
+        const py = parallaxOn ? ((mouse.y - (rect.top + rect.height / 2)) / Math.max(1, rect.height)) * 4 : 0;
+
+        const targetScreenCorners = [
+          { x: rect.left - snapPad + px, y: rect.top - snapPad + py },
+          { x: rect.right + snapPad - cornerSize + px, y: rect.top - snapPad + py },
+          { x: rect.right + snapPad - cornerSize + px, y: rect.bottom + snapPad - cornerSize + py },
+          { x: rect.left - snapPad + px, y: rect.bottom + snapPad - cornerSize + py },
+        ];
+
+        goalOffsets = targetScreenCorners.map((sc, i) => {
+          const snappedRelX = sc.x - cursorPos.x;
+          const snappedRelY = sc.y - cursorPos.y;
+          return {
+            x: restPositions[i].x + (snappedRelX - restPositions[i].x) * snapBlend,
+            y: restPositions[i].y + (snappedRelY - restPositions[i].y) * snapBlend,
+          };
+        });
+      }
+
+      const cornerAlpha = 1 - Math.exp(-32 * dt);
+      corners.forEach((corner, i) => {
+        cornerPos[i].x += (goalOffsets[i].x - cornerPos[i].x) * cornerAlpha;
+        cornerPos[i].y += (goalOffsets[i].y - cornerPos[i].y) * cornerAlpha;
+        gsap.set(corner, { x: cornerPos[i].x, y: cornerPos[i].y });
+      });
     };
 
-    window.addEventListener('mouseover', enterHandler, { passive: true });
+    gsap.ticker.add(tick);
+
+    const onMouseMove = (e: MouseEvent) => {
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      const hit = findTarget(e.target) || findTarget(document.elementFromPoint(e.clientX, e.clientY));
+      activeTarget = hit;
+    };
+
+    const onMouseOver = (e: MouseEvent) => {
+      const hit = findTarget(e.target);
+      if (hit) activeTarget = hit;
+    };
+
+    const onMouseDown = () => {
+      isPressed = true;
+      if (dotRef.current) gsap.to(dotRef.current, { scale: 0.7, duration: 0.15 });
+    };
+
+    const onMouseUp = () => {
+      isPressed = false;
+      if (dotRef.current) gsap.to(dotRef.current, { scale: 1, duration: 0.15 });
+    };
+
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    window.addEventListener('mouseover', onMouseOver, { passive: true });
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
 
     return () => {
-      if (tickerFnRef.current) {
-        gsap.ticker.remove(tickerFnRef.current);
-      }
-
-      window.removeEventListener('mousemove', moveHandler);
-      window.removeEventListener('mouseover', enterHandler);
-      window.removeEventListener('scroll', scrollHandler);
-      window.removeEventListener('mousedown', mouseDownHandler);
-      window.removeEventListener('mouseup', mouseUpHandler);
-
-      if (activeTarget) {
-        cleanupTarget(activeTarget);
-      }
-
-      spinTl.current?.kill();
+      gsap.ticker.remove(tick);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseover', onMouseOver);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
       document.body.style.cursor = originalCursor;
-
-      isActiveRef.current = false;
-      targetCornerPositionsRef.current = null;
-      activeStrengthRef.current.current = 0;
     };
-  }, [targetSelector, spinDuration, moveCursor, constants, hideDefaultCursor, isMobile, hoverDuration, parallaxOn]);
+  }, [targetSelector, spinDuration, hideDefaultCursor, isMobile, hoverDuration, parallaxOn]);
 
-  useEffect(() => {
-    if (isMobile || !cursorRef.current || !spinTl.current) return;
-    if (spinTl.current.isActive()) {
-      spinTl.current.kill();
-      spinTl.current = gsap
-        .timeline({ repeat: -1 })
-        .to(cursorRef.current, { rotation: '+=360', duration: spinDuration, ease: 'none' });
-    }
-  }, [spinDuration, isMobile]);
-
-  if (isMobile) {
-    return null;
-  }
+  if (isMobile) return null;
 
   return (
     <div ref={cursorRef} className="target-cursor-wrapper">

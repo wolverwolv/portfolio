@@ -46,7 +46,7 @@ const Services = () => {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
-          className="text-6xl md:text-8xl font-bold mb-20"
+          className="font-display font-normal uppercase tracking-[-0.01em] text-6xl md:text-8xl mb-20 text-[#6E5D87]"
         >
           What i do:
         </motion.h2>
@@ -60,7 +60,7 @@ const Services = () => {
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: index * 0.2 }}
             >
-              <h3 className="text-3xl font-bold mb-8 text-accent">
+              <h3 className="text-3xl font-bold mb-8 text-[#A595BF]">
                 {service.category}
               </h3>
               <ul className="space-y-4">
@@ -71,7 +71,7 @@ const Services = () => {
                     whileInView={{ opacity: 1, x: 0 }}
                     viewport={{ once: true }}
                     transition={{ duration: 0.4, delay: 0.1 + (i * 0.05) }}
-                    className="text-xl text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    className="text-xl text-muted-foreground hover:text-[#ECE8F1] transition-colors cursor-pointer"
                   >
                     {item}
                   </motion.li>

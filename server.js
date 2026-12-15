@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import { MongoClient, ObjectId, GridFSBucket } from 'mongodb';
+import { MongoClient, ObjectId, GridFSBucket, ServerApiVersion } from 'mongodb';
 import cors from 'cors';
 import path from 'path';
 
@@ -13,17 +13,42 @@ app.use(cors({
 app.use(express.json());
 
 const mongoUri = process.env.MONGODB_URI || "mongodb+srv://Wolverwolv:wolv71950f@minehavenutility.ldyo9.mongodb.net/?appName=MinehavenUtility";
-const mongoClient = new MongoClient(mongoUri);
+const mongoClient = new MongoClient(mongoUri, {
+  maxPoolSize: 10,
+  maxIdleTimeMS: 45000,
+  serverSelectionTimeoutMS: 10000,
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+  retryWrites: true,
+  retryReads: true,
+  serverApi: {
+    version: ServerApiVersion.v1,
+    strict: false,
+    deprecationErrors: false,
+  },
+});
+mongoClient.on('error', (err) => {
+  console.error('MongoClient background error:', err.message);
+});
+
 let db;
 let gridFSBucket;
 
-mongoClient.connect()
-  .then(() => {
-    console.log('API Server connected to MongoDB');
-    db = mongoClient.db();
-    gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
-  })
-  .catch(err => console.error('MongoDB connection error:', err));
+function connectServerDB(attempt = 1) {
+  mongoClient.connect()
+    .then(() => {
+      console.log('API Server connected to MongoDB');
+      db = mongoClient.db();
+      gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
+    })
+    .catch(err => {
+      console.error(`MongoDB connection error (attempt ${attempt}):`, err.message);
+      if (attempt < 5) {
+        setTimeout(() => connectServerDB(attempt + 1), Math.min(15000, 2000 * attempt));
+      }
+    });
+}
+connectServerDB();
 
 // --- Image Serving Endpoint (GridFS) ---
 app.get('/api/images/:id', async (req, res) => {

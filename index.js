@@ -8,7 +8,7 @@ import {
   EmbedBuilder,
   PermissionFlagsBits
 } from 'discord.js';
-import { MongoClient, ObjectId, GridFSBucket } from 'mongodb';
+import { MongoClient, ObjectId, GridFSBucket, ServerApiVersion } from 'mongodb';
 
 // --- CONFIGURATION ---
 const TOKEN = process.env.DISCORD_BOT_TOKEN;
@@ -18,23 +18,61 @@ const MONGO_URI = process.env.MONGODB_URI || "mongodb+srv://Wolverwolv:wolv71950
 const ANNOUNCEMENT_CHANNEL_ID = process.env.ANNOUNCEMENT_CHANNEL_ID;
 
 // --- MONGODB SETUP ---
-const mongoClient = new MongoClient(MONGO_URI);
+const mongoClient = new MongoClient(MONGO_URI, {
+  maxPoolSize: 10,
+  minPoolSize: 0,
+  maxIdleTimeMS: 15000,
+  serverSelectionTimeoutMS: 10000,
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+  retryWrites: true,
+  retryReads: true,
+  serverApi: {
+    version: ServerApiVersion.v1,
+    strict: false,
+    deprecationErrors: false,
+  },
+});
+mongoClient.on('error', (err) => {
+  console.error('MongoClient background error:', err.message);
+});
+
 let db;
 let gridFSBucket;
+let connectingPromise = null;
 
-async function connectDB() {
-  try {
-    await mongoClient.connect();
-    db = mongoClient.db();
-    gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
-    console.log('Bot connected to MongoDB');
-  } catch (err) {
-    console.error('MongoDB Connection Error:', err);
-  }
+async function connectDB(attempt = 1) {
+  if (db) return db;
+  if (connectingPromise) return connectingPromise;
+
+  connectingPromise = (async () => {
+    try {
+      await mongoClient.connect();
+      db = mongoClient.db();
+      gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
+      console.log('Bot connected to MongoDB');
+      return db;
+    } catch (err) {
+      db = null;
+      gridFSBucket = null;
+      console.error(`MongoDB Connection Error (attempt ${attempt}):`, err.message);
+      if (attempt < 5) {
+        const delayMs = Math.min(15000, 2000 * attempt);
+        setTimeout(() => {
+          connectDB(attempt + 1).catch(() => {});
+        }, delayMs);
+      }
+      return null;
+    } finally {
+      connectingPromise = null;
+    }
+  })();
+
+  return connectingPromise;
 }
 
 // --- GRIDFS IMAGE UTILS ---
-async function uploadImageToGridFS(imageUrl, filename = 'image.png') {
+async function uploadImageToGridFS(imageUrl, filename = 'image.png', maxRetries = 2) {
   try {
     const response = await fetch(imageUrl);
     if (!response.ok) return null;
@@ -42,14 +80,44 @@ async function uploadImageToGridFS(imageUrl, filename = 'image.png') {
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    return new Promise((resolve, reject) => {
-      const uploadStream = gridFSBucket.openUploadStream(filename, {
-        metadata: { contentType, uploadedAt: new Date() }
-      });
-      uploadStream.on('finish', () => resolve(uploadStream.id.toString()));
-      uploadStream.on('error', reject);
-      uploadStream.end(buffer);
-    });
+    for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+      let streamId = null;
+      try {
+        if (!gridFSBucket) {
+          await connectDB();
+        }
+        const id = await new Promise((resolve, reject) => {
+          const uploadStream = gridFSBucket.openUploadStream(filename, {
+            metadata: { contentType, uploadedAt: new Date() }
+          });
+          streamId = uploadStream.id;
+          uploadStream.on('finish', () => resolve(uploadStream.id.toString()));
+          uploadStream.on('error', reject);
+          uploadStream.end(buffer);
+        });
+        return id;
+      } catch (err) {
+        if (gridFSBucket && streamId) {
+          await gridFSBucket.delete(streamId).catch(() => {});
+        }
+        const isTransientNetwork =
+          err?.name === 'MongoNetworkError' ||
+          err?.errorLabelSet?.has?.('ResetPool') ||
+          err?.errorLabelSet?.has?.('RetryableWriteError');
+
+        if (isTransientNetwork && attempt <= maxRetries) {
+          console.warn(`GridFS upload transient error (attempt ${attempt}/${maxRetries + 1}), retrying...`, err.message);
+          db = null;
+          gridFSBucket = null;
+          await mongoClient.close().catch(() => {});
+          await new Promise((r) => setTimeout(r, 400 * attempt));
+          await connectDB();
+          continue;
+        }
+        throw err;
+      }
+    }
+    return null;
   } catch (err) {
     console.error('GridFS Upload Error:', err);
     return null;
@@ -105,6 +173,10 @@ const commands = [
 // --- BOT LOGIC ---
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
+client.on('error', (err) => {
+  console.error('Discord client error:', err);
+});
+
 client.once('ready', async () => {
   console.log(`Bot logged in as ${client.user.tag}`);
   await connectDB();
@@ -119,7 +191,11 @@ client.once('ready', async () => {
 
 client.on('interactionCreate', async interaction => {
   if (!interaction.isChatInputCommand()) return;
-  if (!db) return interaction.reply({ content: 'Database not connected!', ephemeral: true });
+  try {
+  if (!db) {
+    await connectDB(5);
+  }
+  if (!db) return await interaction.reply({ content: 'Database not connected! Check MongoDB Atlas IP Access List and try again.', ephemeral: true });
 
   const { commandName, options } = interaction;
 
@@ -201,11 +277,19 @@ client.on('interactionCreate', async interaction => {
       const id = options.getString('id');
       try {
         const result = await db.collection('reviews').deleteOne({ _id: new ObjectId(id) });
-        interaction.reply({ content: result.deletedCount ? '🗑️ Review Deleted!' : '❌ Review not found.', ephemeral: true });
+        await interaction.reply({ content: result.deletedCount ? '🗑️ Review Deleted!' : '❌ Review not found.', ephemeral: true });
       } catch (error) {
         console.error('Error deleting review:', error);
-        interaction.reply({ content: '❌ Invalid ID format or database error.', ephemeral: true });
+        await interaction.reply({ content: '❌ Invalid ID format or database error.', ephemeral: true }).catch(() => {});
       }
+    }
+  }
+  } catch (err) {
+    console.error('Interaction handler error:', err);
+    if (interaction.deferred || interaction.replied) {
+      await interaction.editReply('❌ Something went wrong while processing that command.').catch(() => {});
+    } else {
+      await interaction.reply({ content: '❌ Something went wrong while processing that command.', ephemeral: true }).catch(() => {});
     }
   }
 });

@@ -84,9 +84,32 @@ function imageUrl(gridFSId) {
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 let db;
 
+client.on('error', (err) => {
+  console.error('Discord client error:', err);
+});
+
+async function ensureDbConnected(attempt = 1) {
+  if (db) return db;
+  try {
+    db = await connectMongo();
+    return db;
+  } catch (err) {
+    console.error(`MongoDB connection attempt ${attempt} failed:`, err.message);
+    if (attempt < 5) {
+      const delayMs = Math.min(15000, 2000 * attempt);
+      setTimeout(() => {
+        ensureDbConnected(attempt + 1).catch(() => {});
+      }, delayMs);
+    } else {
+      console.error('MongoDB unreachable. Make sure your current IP is whitelisted in MongoDB Atlas Network Access.');
+    }
+    return null;
+  }
+}
+
 client.once('ready', async () => {
   console.log(`Bot logged in as ${client.user.tag}`);
-  db = await connectMongo();
+  await ensureDbConnected();
   const rest = new REST({ version: '10' }).setToken(TOKEN);
   try {
     await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), { body: commands });
@@ -98,7 +121,11 @@ client.once('ready', async () => {
 
 client.on('interactionCreate', async interaction => {
   if (!interaction.isChatInputCommand()) return;
-  if (!db) return interaction.reply({ content: 'Database not connected! Please try again later.', ephemeral: true });
+  try {
+  if (!db) {
+    db = await ensureDbConnected(5);
+  }
+  if (!db) return await interaction.reply({ content: 'Database not connected! Check MongoDB Atlas IP Access List and try again.', ephemeral: true });
 
   const { commandName, options } = interaction;
 
@@ -376,7 +403,15 @@ client.on('interactionCreate', async interaction => {
       );
     } catch (err) {
       console.error('Migration Error:', err);
-      await interaction.editReply(`❌ Migration failed: ${err.message}`);
+      await interaction.editReply(`❌ Migration failed: ${err.message}`).catch(() => {});
+    }
+  }
+  } catch (err) {
+    console.error('Interaction handler error:', err);
+    if (interaction.deferred || interaction.replied) {
+      await interaction.editReply('❌ Something went wrong while processing that command.').catch(() => {});
+    } else {
+      await interaction.reply({ content: '❌ Something went wrong while processing that command.', ephemeral: true }).catch(() => {});
     }
   }
 });

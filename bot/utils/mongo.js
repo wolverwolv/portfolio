@@ -1,4 +1,4 @@
-import { MongoClient, ObjectId, GridFSBucket } from 'mongodb';
+import { MongoClient, ObjectId, GridFSBucket, ServerApiVersion } from 'mongodb';
 import dotenv from 'dotenv';
 import CONFIG from '../config.js';
 
@@ -9,15 +9,49 @@ export const MONGODB_URI = CONFIG.MONGODB_URI || process.env.MONGODB_URI || "mon
 let client;
 let db;
 let gridFSBucket;
+let connectingPromise = null;
 
 export async function connectMongo() {
   if (db) return db;
-  client = new MongoClient(MONGODB_URI, { maxPoolSize: 10 });
-  await client.connect();
-  db = client.db();
-  gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
-  console.log('Bot connected to MongoDB');
-  return db;
+  if (connectingPromise) return connectingPromise;
+
+  connectingPromise = (async () => {
+    try {
+      if (!client) {
+        client = new MongoClient(MONGODB_URI, {
+          maxPoolSize: 10,
+          minPoolSize: 0,
+          maxIdleTimeMS: 15000,
+          serverSelectionTimeoutMS: 10000,
+          connectTimeoutMS: 10000,
+          socketTimeoutMS: 45000,
+          retryWrites: true,
+          retryReads: true,
+          serverApi: {
+            version: ServerApiVersion.v1,
+            strict: false,
+            deprecationErrors: false,
+          },
+        });
+        client.on('error', (err) => {
+          console.error('MongoClient background error:', err.message);
+        });
+      }
+      await client.connect();
+      db = client.db();
+      gridFSBucket = new GridFSBucket(db, { bucketName: 'images' });
+      console.log('Bot connected to MongoDB');
+      return db;
+    } catch (err) {
+      db = null;
+      gridFSBucket = null;
+      throw err;
+    } finally {
+      connectingPromise = null;
+    }
+  })();
+
+  return connectingPromise;
 }
 
 export function getDb() {
@@ -28,6 +62,53 @@ export function getDb() {
 export function getGridFSBucket() {
   if (!gridFSBucket) throw new Error('MongoDB not connected yet. Call connectMongo() first');
   return gridFSBucket;
+}
+
+async function uploadBufferToGridFS(buffer, filename, metadata, maxRetries = 2) {
+  for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
+    let bucket;
+    let streamId = null;
+    try {
+      await connectMongo();
+      bucket = getGridFSBucket();
+
+      const id = await new Promise((resolve, reject) => {
+        const uploadStream = bucket.openUploadStream(filename, { metadata });
+        streamId = uploadStream.id;
+
+        uploadStream.on('finish', () => {
+          resolve(uploadStream.id.toString());
+        });
+
+        uploadStream.on('error', (err) => {
+          reject(err);
+        });
+
+        uploadStream.end(buffer);
+      });
+
+      return id;
+    } catch (err) {
+      if (bucket && streamId) {
+        await bucket.delete(streamId).catch(() => {});
+      }
+
+      const isTransientNetwork =
+        err?.name === 'MongoNetworkError' ||
+        err?.errorLabelSet?.has?.('ResetPool') ||
+        err?.errorLabelSet?.has?.('RetryableWriteError');
+
+      if (isTransientNetwork && attempt <= maxRetries) {
+        console.warn(`GridFS upload transient error (attempt ${attempt}/${maxRetries + 1}), refreshing connection and retrying...`, err.message);
+        await closeMongo().catch(() => {});
+        await new Promise((r) => setTimeout(r, 400 * attempt));
+        continue;
+      }
+
+      throw err;
+    }
+  }
+  return null;
 }
 
 /**
@@ -46,27 +127,14 @@ export async function uploadImageToGridFS(imageUrl, filename = 'image.png') {
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const bucket = getGridFSBucket();
-
-    return new Promise((resolve, reject) => {
-      const uploadStream = bucket.openUploadStream(filename, {
-        metadata: { contentType, uploadedAt: new Date() }
-      });
-
-      uploadStream.on('finish', () => {
-        console.log(`Uploaded image to GridFS: ${uploadStream.id}`);
-        resolve(uploadStream.id.toString());
-      });
-
-      uploadStream.on('error', (err) => {
-        console.error('GridFS Upload Error:', err);
-        reject(err);
-      });
-
-      uploadStream.end(buffer);
+    const id = await uploadBufferToGridFS(buffer, filename, {
+      contentType,
+      uploadedAt: new Date(),
     });
+    console.log(`Uploaded image to GridFS: ${id}`);
+    return id;
   } catch (err) {
-    console.error('Image Upload Error:', err);
+    console.error('GridFS Upload Error:', err);
     return null;
   }
 }
@@ -89,25 +157,13 @@ export async function uploadBase64ToGridFS(base64String, filename = 'migrated.pn
     }
 
     const buffer = Buffer.from(rawBase64, 'base64');
-    const bucket = getGridFSBucket();
-
-    return new Promise((resolve, reject) => {
-      const uploadStream = bucket.openUploadStream(filename, {
-        metadata: { contentType, uploadedAt: new Date(), migrated: true }
-      });
-
-      uploadStream.on('finish', () => {
-        console.log(`Migrated image to GridFS: ${uploadStream.id}`);
-        resolve(uploadStream.id.toString());
-      });
-
-      uploadStream.on('error', (err) => {
-        console.error('GridFS Migration Error:', err);
-        reject(err);
-      });
-
-      uploadStream.end(buffer);
+    const id = await uploadBufferToGridFS(buffer, filename, {
+      contentType,
+      uploadedAt: new Date(),
+      migrated: true,
     });
+    console.log(`Migrated image to GridFS: ${id}`);
+    return id;
   } catch (err) {
     console.error('Base64 to GridFS Error:', err);
     return null;

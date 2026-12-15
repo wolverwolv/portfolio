@@ -16,10 +16,10 @@
   top: 50%;
   left: 50%;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(10, 10, 10, 0.8);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(144, 95, 212, 0.25);
+  background: rgba(11, 7, 20, 0.84);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 30px -8px rgba(144, 95, 212, 0.2);
   padding: 2rem;
   display: flex;
   flex-direction: column;

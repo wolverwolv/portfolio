@@ -4,25 +4,26 @@
 
 @layer base {
   :root {
-    --background: 0 0% 0%;
-    --foreground: 0 0% 100%;
-    --card: 0 0% 5%;
-    --card-foreground: 0 0% 100%;
-    --popover: 0 0% 5%;
-    --popover-foreground: 0 0% 100%;
-    --primary: 0 0% 100%;
-    --primary-foreground: 0 0% 0%;
-    --secondary: 0 0% 10%;
-    --secondary-foreground: 0 0% 100%;
-    --muted: 0 0% 15%;
-    --muted-foreground: 0 0% 60%;
-    --accent: 351 100% 71%;
-    --accent-foreground: 0 0% 0%;
-    --destructive: 0 84.2% 60.2%;
+    color-scheme: dark;
+    --background: 257 7% 18%;
+    --foreground: 267 21% 93%;
+    --card: 257 9% 21%;
+    --card-foreground: 267 21% 93%;
+    --popover: 257 9% 20%;
+    --popover-foreground: 267 21% 93%;
+    --primary: 267 21% 93%;
+    --primary-foreground: 257 9% 16%;
+    --secondary: 255 9% 15%;
+    --secondary-foreground: 267 21% 93%;
+    --muted: 258 9% 25%;
+    --muted-foreground: 265 11% 65%;
+    --accent: 264 18% 45%;
+    --accent-foreground: 267 21% 95%;
+    --destructive: 0 72% 55%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 15%;
-    --input: 0 0% 15%;
-    --ring: 0 0% 100%;
+    --border: 262 12% 28%;
+    --input: 262 12% 28%;
+    --ring: 264 20% 52%;
     --radius: 0.5rem;
   }
 
@@ -80,4 +81,44 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* Subtle matte film grain for moody charcoal surfaces */
+.moody-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Marquee Animations for Flowing Client Reviews */
+@keyframes marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes marquee-reverse {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 38s linear infinite;
+}
+
+.animate-marquee-reverse {
+  display: flex;
+  width: max-content;
+  animation: marquee-reverse 38s linear infinite;
+}
+
+.pause-hover:hover {
+  animation-play-state: paused;
 }

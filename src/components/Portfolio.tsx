@@ -152,21 +152,21 @@ const TiltCard = ({ project, onClick, isFetching }: { project: Project; onClick:
       onClick={onClick}
     >
       <motion.div
-        className="relative h-full bg-gradient-to-br from-card via-card to-card/80 border border-border/40 rounded-2xl overflow-hidden flex flex-col shadow-lg"
+        className="relative h-full bg-gradient-to-br from-card via-card to-secondary/90 border border-[#6E5D87]/25 group-hover:border-[#A595BF]/55 rounded-2xl overflow-hidden flex flex-col shadow-lg transition-colors duration-300"
         style={{ rotateX, rotateY, filter: useTransform(brightness, (b) => `brightness(${b})`) }}
       >
-        <div className="relative h-56 overflow-hidden bg-secondary/20">
+        <div className="relative h-56 overflow-hidden bg-secondary/40">
           <ImageWithFallback src={project.images?.[0]} alt={project.title} className="w-full h-full object-cover" />
           {isFetching && (
             <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-20 backdrop-blur-sm">
-              <Loader2 className="animate-spin text-accent" size={32} />
+              <Loader2 className="animate-spin text-[#A595BF]" size={32} />
             </div>
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-card via-card/20 to-transparent" />
-          <span className="absolute top-3 left-3 text-[10px] font-bold text-accent bg-background/80 backdrop-blur-md px-3 py-1.5 rounded-full border border-accent/20 uppercase">{project.type}</span>
+          <span className="absolute top-3 left-3 text-[10px] font-bold text-[#A595BF] bg-[#24222A]/85 backdrop-blur-md px-3 py-1.5 rounded-full border border-[#6E5D87]/35 uppercase tracking-wider">{project.type}</span>
         </div>
         <div className="p-5 flex-grow flex flex-col">
-          <h3 className="text-xl font-bold mb-2 group-hover:text-accent transition-colors">{project.title}</h3>
+          <h3 className="text-xl font-bold mb-2 group-hover:text-[#A595BF] transition-colors">{project.title}</h3>
           <p className="text-muted-foreground text-sm leading-relaxed mb-4 line-clamp-2">{project.description}</p>
           <div className="flex flex-wrap gap-2 mt-auto">
             {project.stats.slice(0, 2).map((s) => (
@@ -263,11 +263,11 @@ const Portfolio = () => {
   };
 
   return (
-    <section id="work" className="py-32 px-6 relative overflow-hidden bg-secondary/20">
+    <section id="work" className="py-32 px-6 relative overflow-hidden bg-secondary/60">
       <div className="container mx-auto relative z-10">
         <div className="text-center mb-16">
-          <span className="inline-flex items-center gap-2 text-accent text-sm font-medium mb-4 uppercase tracking-wider"><Sparkles size={16} />Portfolio</span>
-          <h2 className="text-6xl md:text-8xl font-bold">Recent Work</h2>
+          <span className="inline-flex items-center gap-2 text-[#A595BF] text-sm font-medium mb-4 uppercase tracking-[0.2em]"><Sparkles size={15} />Portfolio</span>
+          <h2 className="font-display font-normal uppercase tracking-[-0.01em] text-6xl md:text-8xl text-[#6E5D87]">Recent Work</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto auto-rows-fr">
           {projects.map((p, i) => (

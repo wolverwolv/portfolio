@@ -1,167 +1,222 @@
-import { useEffect, useState, useContext, useMemo } from "react";
-import LiquidEther from "./LiquidEther";
-import { motion } from "framer-motion";
-import ParallaxBackground from "./ParallaxBackground";
-import CardSwap, { Card } from "./CardSwap";
-import OrbitImages from "./OrbitImages";
+import { useEffect, useRef, useState, useContext } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import MinecraftDisc3D from "./3d/MinecraftDisc3D";
 import { API_URL } from "@/config";
 import { LoadingContext } from "@/App";
 
-// Local fallbacks for the orbit
-import halo1 from "@/assets/halo1.png";
-import npc from "@/assets/npc.png";
-import gui from "@/assets/gui1.png";
-import crate from "@/assets/crate2.png";
-import plug from "@/assets/plug.png";
-import mm from "@/assets/mm1.png";
+const EASE = [0.16, 1, 0.3, 1] as const;
+const SOFT = [0.22, 1, 0.36, 1] as const;
+
+/*
+ * Poster geometry, expressed in "title em" units (1em = title font-size).
+ * The disc, badge and title share the same em, so the composition scales as
+ * one piece and the disc always overlaps the end of the title.
+ */
+const DISC_SIZE = 1.7;
+const DISC_OVERLAP = 0.54;
+const MIN_LOAD_MS = 2200;
 
 const Hero = () => {
   const { isLoading, setIsLoading } = useContext(LoadingContext);
-  const [orbitImages, setOrbitImages] = useState<string[]>([halo1, npc, gui, crate, plug, mm]);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [fontsReady, setFontsReady] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const show = !isLoading;
 
-  // Memoize colors for LiquidEther
-  const liquidColors = useMemo(() => ['#1a0b2e', '#311b92', '#4a148c', '#000000'], []);
-
+  // Warm up the API (never blocks longer than 2s)
   useEffect(() => {
-    const fetchEssentialData = async () => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 2000);
+    (async () => {
       try {
-        // Fetch projects for orbit images first (essential)
-        const projectsRes = await fetch(`${API_URL}/api/projects?_limit=6&t=${Date.now()}`);
-        const projectsData = await projectsRes.json();
-
-        if (Array.isArray(projectsData) && projectsData.length > 0) {
-          const allProjectImages = projectsData.flatMap((p: any) => p.images || []).filter(Boolean);
-          const uniqueImages = Array.from(new Set(allProjectImages));
-          const orbitDisplayImages = uniqueImages.slice(0, 8);
-
-          if (orbitDisplayImages.length > 0) {
-            setOrbitImages(prev => {
-                const combined = [...orbitDisplayImages, ...prev];
-                return Array.from(new Set(combined)).slice(0, 8);
-            });
-          }
-        }
-        // Signal essential data is ready
-        setDataLoaded(true);
-      } catch (error) {
-        console.error("Failed to fetch orbit data:", error);
+        await fetch(`${API_URL}/api/projects?_limit=6&t=${Date.now()}`, { signal: controller.signal });
+      } catch {
+        /* local fallback data renders immediately */
+      } finally {
+        clearTimeout(timeoutId);
         setDataLoaded(true);
       }
+    })();
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
     };
-    fetchEssentialData();
   }, []);
 
+  // Wait for Anton so the title width (and therefore disc position) never jumps
   useEffect(() => {
-    if (dataLoaded) {
-      // Faster loader disappearance
-      const timer = setTimeout(() => {
-        setIsLoading(false);
-      }, 1200);
-      return () => clearTimeout(timer);
-    }
-  }, [dataLoaded, setIsLoading]);
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        setFontsReady(true);
+      }
+    };
+    const fallback = window.setTimeout(finish, 1500);
+    (document as any).fonts?.load?.('400 100px "Anton"').then(finish, finish) ?? finish();
+    return () => clearTimeout(fallback);
+  }, []);
+
+  // Loader progress: eased over a minimum duration, held at 90% until everything is ready
+  const readyRef = useRef(false);
+  readyRef.current = dataLoaded && fontsReady;
+
+  useEffect(() => {
+    const start = performance.now();
+    let current = 0;
+    let shown = -1;
+    let raf = 0;
+    let finishTimer = 0;
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / MIN_LOAD_MS);
+      const eased = 1 - Math.pow(1 - t, 2.2);
+      const target = readyRef.current ? eased : Math.min(0.9, eased);
+      current += (target - current) * 0.12;
+      if (t >= 1 && readyRef.current && 1 - current < 0.004) current = 1;
+
+      const rounded = Math.round(current * 100) / 100;
+      if (rounded !== shown) {
+        shown = rounded;
+        setProgress(rounded);
+      }
+
+      if (current >= 1) {
+        finishTimer = window.setTimeout(() => setIsLoading(false), 220);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(finishTimer);
+    };
+  }, [setIsLoading]);
 
   return (
-    <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-background">
-      {/* Parallax Background - Low Opacity */}
-      <div className="absolute inset-0 z-0 opacity-20">
-        <ParallaxBackground />
-      </div>
+    <section className="relative h-[100svh] min-h-[600px] overflow-hidden bg-[#2D2B32] text-[#ECE8F1]">
+      <div
+        aria-hidden
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background: "linear-gradient(116deg, #2D2B32 0%, #2D2B32 62%, #37343E 62%, #37343E 100%)",
+        }}
+      />
+      <div aria-hidden className="moody-grain absolute inset-0 opacity-[0.04] mix-blend-overlay pointer-events-none" />
 
-      {/* Liquid Ether Background - RE-ENABLED */}
-      <div className="absolute inset-0 z-0">
-        <LiquidEther
-            colors={liquidColors}
-            resolution={0.2}
-            mouseForce={20}
-            isViscous={true}
-            viscous={40}
-            iterationsViscous={12}
-            iterationsPoisson={12}
-            autoSpeed={0.2}
-            paused={isLoading}
-        />
-      </div>
+      <div className="relative z-10 h-full flex flex-col px-[max(20px,4vw)] pt-[84px] pb-[max(20px,3.5vh)]">
+        {/* Poster stage */}
+        <div className="flex-1 min-h-0 flex items-center">
+          <div className="relative w-fit" style={{ fontSize: "min(24vw, 38vh)" }}>
+            <h1 className="relative z-10 font-display font-normal uppercase leading-[0.88] tracking-[-0.005em] text-[#6E5D87] origin-center scale-y-[1.1] select-none pointer-events-none">
+              {["WOLVER", "WOLV"].map((word, i) => (
+                <span key={word} className="block overflow-hidden">
+                  <motion.span
+                    className="block"
+                    initial={{ y: "105%" }}
+                    animate={{ y: show ? "0%" : "105%" }}
+                    transition={{ duration: 0.95, delay: show ? 0.15 + i * 0.1 : 0, ease: EASE }}
+                  >
+                    {word}
+                  </motion.span>
+                </span>
+              ))}
+            </h1>
 
-      {/* Orbit Images - Essential for initial view */}
-      <div className="absolute inset-0 z-[10] pointer-events-none opacity-80 flex items-center justify-center">
-        <div className="w-full max-w-7xl aspect-square md:aspect-video scale-110">
-           <OrbitImages
-              images={orbitImages}
-              shape="ellipse"
-              radiusX={600}
-              radiusY={150}
-              rotation={-10}
-              initialSpeed={3.0}
-              finalSpeed={0.05}
-              transitionDuration={3}
-              isLoading={isLoading}
-              itemSize={120}
-              responsive={true}
-              radius={250}
-              direction="normal"
-              fill
-              showPath
-              pathColor="rgba(255, 255, 255, 0.1)"
-            />
+            {/* The disc is the loader: visible from the start, spinning fast, then easing down */}
+            <motion.div
+              className="absolute z-20"
+              style={{
+                width: `${DISC_SIZE}em`,
+                height: `${DISC_SIZE}em`,
+                left: `calc(100% - ${DISC_OVERLAP}em)`,
+                top: "50%",
+                marginTop: `-${DISC_SIZE / 2}em`,
+              }}
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: fontsReady ? 1 : 0, scale: fontsReady ? 1 : 0.92 }}
+              transition={{ duration: 0.7, ease: SOFT }}
+            >
+              <MinecraftDisc3D className="w-full h-full" loading={isLoading} progress={progress} />
+            </motion.div>
+
+            {/* Round stamp badge */}
+            <motion.a
+              href="#contact"
+              onClick={(e) => {
+                e.preventDefault();
+                document.getElementById("contact")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="absolute z-30 hidden sm:flex items-center justify-center rounded-full bg-[#A595BF] hover:bg-[#B3A4CB] text-[#26232C] transition-colors cursor-target"
+              style={{
+                width: "0.36em",
+                height: "0.36em",
+                left: "calc(100% + 0.76em)",
+                top: "calc(50% + 0.67em)",
+                boxShadow: "0 0.03em 0.08em rgba(0,0,0,0.35)",
+                pointerEvents: show ? "auto" : "none",
+              }}
+              initial={{ opacity: 0, scale: 0.6, rotate: -30 }}
+              animate={{ opacity: show ? 1 : 0, scale: show ? 1 : 0.6, rotate: show ? -10 : -30 }}
+              transition={{ duration: 0.8, delay: show ? 0.55 : 0, ease: SOFT }}
+            >
+              <span
+                className="flex flex-col items-center text-center font-bold uppercase leading-[1.1]"
+                style={{ fontSize: "0.046em", letterSpacing: "0.08em" }}
+              >
+                <span>Open</span>
+                <span>For Work</span>
+              </span>
+            </motion.a>
+          </div>
+        </div>
+
+        {/* Bottom row: loading readout, then the info columns */}
+        <div className="relative h-[34px] sm:h-[38px]">
+          <AnimatePresence mode="wait">
+            {isLoading ? (
+              <motion.div
+                key="loading"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.4, ease: SOFT }}
+                className="absolute left-0 bottom-0 text-[10px] sm:text-[11px] uppercase tracking-[0.16em] leading-relaxed text-[#ECE8F1]/55"
+              >
+                <p className="font-semibold text-[#ECE8F1]/85">Dropping the needle</p>
+                <div className="flex items-center gap-3 mt-1">
+                  <div className="w-36 sm:w-44 h-px bg-[#ECE8F1]/15 overflow-hidden">
+                    <div
+                      className="h-full w-full origin-left bg-[#A595BF]"
+                      style={{ transform: `scaleX(${progress})` }}
+                    />
+                  </div>
+                  <span className="tabular-nums">{String(Math.round(progress * 100)).padStart(2, "0")}%</span>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="info"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, delay: 0.35, ease: SOFT }}
+                className="absolute left-0 bottom-0 flex flex-wrap gap-x-16 gap-y-3 text-[10px] sm:text-[11px] uppercase tracking-[0.16em] leading-relaxed text-[#ECE8F1]/55"
+              >
+                <div>
+                  <p className="font-semibold text-[#ECE8F1]/85">Server Setup · Plugins</p>
+                  <p>Optimization & Custom Systems</p>
+                </div>
+                <div>
+                  <p className="font-semibold text-[#ECE8F1]/85">Blockbench · Textures</p>
+                  <p>Custom Models & GUIs</p>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
-
-      {/* Gradients for blending */}
-      <div className="absolute top-0 left-0 right-0 h-40 bg-gradient-to-b from-background via-background/80 to-transparent z-[1] pointer-events-none" />
-      <div className="absolute bottom-0 left-0 right-0 h-40 bg-gradient-to-t from-background via-background/80 to-transparent z-[1] pointer-events-none" />
-
-      {isLoading && (
-        <motion.h1
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          transition={{ duration: 0.5 }}
-          className="absolute text-4xl font-bold text-foreground z-[20]"
-        >
-          Loading...
-        </motion.h1>
-      )}
-
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: isLoading ? 0 : 1, y: isLoading ? 30 : 0 }}
-        transition={{ duration: 1, ease: "easeOut", delay: isLoading ? 0 : 0.2 }}
-        className="relative z-[15] text-center px-6 pt-20"
-      >
-        <h1 className="text-[12vw] md:text-[10vw] font-bold tracking-tighter leading-none mb-12 text-transparent bg-clip-text bg-gradient-to-b from-white to-white/50 drop-shadow-2xl">
-          WOLVER<br/>WOLV
-        </h1>
-      </motion.div>
-
-      <CardSwap
-        width={280}
-        height={340}
-        cardDistance={40}
-        verticalDistance={50}
-        delay={4000}
-        pauseOnHover={true}
-      >
-        <Card>
-          <h3 className="text-xl font-bold text-purple-300 mb-2">Server Setup</h3>
-          <p className="text-sm text-gray-300 leading-relaxed">
-            Complete server configuration from scratch. Performance optimization, security hardening, and network setup.
-          </p>
-        </Card>
-        <Card>
-          <h3 className="text-xl font-bold text-blue-300 mb-2">Advanced Config</h3>
-          <p className="text-sm text-gray-300 leading-relaxed">
-            Complex permission systems, economy balancing, custom game modes, and anti-cheat integration.
-          </p>
-        </Card>
-        <Card>
-          <h3 className="text-xl font-bold text-pink-300 mb-2">Custom Plugins</h3>
-          <p className="text-sm text-gray-300 leading-relaxed">
-            Tailored plugin development to bring unique mechanics and features to your Minecraft server.
-          </p>
-        </Card>
-      </CardSwap>
     </section>
   );
 };
